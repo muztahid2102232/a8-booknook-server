@@ -25,8 +25,19 @@ export async function connectToMongoDB() {
 
 const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("booknook");
-const user = db.collection();
+const booksCollection = db.collection("books");
 
+
+app.post("/books", async (req, res) => {
+  const book = req.body;
+  const result = await booksCollection.insertOne(book);
+  res.send(result);
+});
+
+app.get("/books", async (req, res) => {
+  const result = await booksCollection.find({}).toArray();
+  res.send(result);
+});
 
 app.get("/",(req,res)=>{
     res.send("api is coming");
