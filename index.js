@@ -52,7 +52,48 @@ app.get("/",(req,res)=>{
 })
 
 
+// Update
+app.patch("/books/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid book id." });
+  }
 
+  const { title, author, category, description, image, userEmail } = req.body;
+
+  const result = await booksCollection.updateOne(
+    { _id: new ObjectId(id), userEmail },
+    { $set: { title, author, category, description, image,
+
+      //  updatedAt: new Date()
+      
+      } }
+  );
+
+  if (result.matchedCount === 0) {
+    return res.status(404).json({ error: "Book not found, or it isn't yours." });
+  }
+  res.json({ success: true });
+});
+
+// Delete
+app.delete("/books/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid book id." });
+  }
+
+  const { userEmail } = req.body;
+  const result = await booksCollection.deleteOne({
+    _id: new ObjectId(id),
+    userEmail,
+  });
+
+  if (result.deletedCount === 0) {
+    return res.status(404).json({ error: "Book not found, or it isn't yours." });
+  }
+  res.json({ success: true });
+});
 
 app.listen(port, () => {
   console.log(`My app is listening on port ${port}`);
