@@ -1,7 +1,8 @@
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
+
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -39,9 +40,60 @@ app.get("/books", async (req, res) => {
   res.send(result);
 });
 
+app.get("/books/:email", async (req, res) => {
+  const email = req.params.email; 
+  const result = await booksCollection.find({ userEmail: email }).toArray();
+  console.log(result);
+  res.json(result);
+});
+
 app.get("/",(req,res)=>{
     res.send("api is coming");
 })
+
+
+// Update
+app.patch("/books/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid book id." });
+  }
+
+  const { title, author, category, description, image, userEmail } = req.body;
+
+  const result = await booksCollection.updateOne(
+    { _id: new ObjectId(id), userEmail },
+    { $set: { title, author, category, description, image,
+
+      //  updatedAt: new Date()
+      
+      } }
+  );
+
+  if (result.matchedCount === 0) {
+    return res.status(404).json({ error: "Book not found, or it isn't yours." });
+  }
+  res.json({ success: true });
+});
+
+// Delete
+app.delete("/books/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid book id." });
+  }
+
+  const { userEmail } = req.body;
+  const result = await booksCollection.deleteOne({
+    _id: new ObjectId(id),
+    userEmail,
+  });
+
+  if (result.deletedCount === 0) {
+    return res.status(404).json({ error: "Book not found, or it isn't yours." });
+  }
+  res.json({ success: true });
+});
 
 app.listen(port, () => {
   console.log(`My app is listening on port ${port}`);
