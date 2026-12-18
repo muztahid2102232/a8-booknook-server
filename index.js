@@ -27,17 +27,65 @@ export async function connectToMongoDB() {
 const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("booknook");
 const booksCollection = db.collection("books");
+const borrowsCollection = db.collection("borrows");
 
 
 app.post("/books", async (req, res) => {
-  const book = req.body;
-  const result = await booksCollection.insertOne(book);
-  res.send(result);
+  try {
+    const {
+      title,
+      author,
+      category,
+      image,
+      description,
+      totalCopies,
+      userName,
+      userEmail,
+    } = req.body;
+
+    const copies = Number(totalCopies);
+    if (!Number.isInteger(copies) || copies < 1) {
+      return res
+        .status(400)
+        .json({ error: "Total copies must be at least 1." });
+    }
+
+    const book = {
+      title,
+      author,
+      category,
+      image,
+      description,
+      totalCopies: copies,
+      availableCopies: copies,
+      userName,
+      userEmail,
+      createdAt: new Date(),
+    };
+
+    const result = await booksCollection.insertOne(book);
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(500).json({ error: "Could not add the book." });
+  }
 });
 
 app.get("/books", async (req, res) => {
   const result = await booksCollection.find({}).toArray();
   res.send(result);
+});
+
+app.get("/book/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid book id." });
+  }
+
+  const book = await booksCollection.findOne({ _id: new ObjectId(id) });
+  if (!book) {
+    return res.status(404).json({ error: "Book not found." });
+  }
+  res.json(book);
 });
 
 app.get("/books/:email", async (req, res) => {
@@ -93,6 +141,102 @@ app.delete("/books/:id", async (req, res) => {
     return res.status(404).json({ error: "Book not found, or it isn't yours." });
   }
   res.json({ success: true });
+});
+
+app.post("/borrows", async (req, res) => {
+  try {
+    const { bookId, bookTitle, bookImage, userEmail } = req.body;
+
+    if (!bookId || !bookTitle || !userEmail) {
+      return res.status(400).json({ error: "Missing borrow information." });
+    }
+    if (!ObjectId.isValid(bookId)) {
+      return res.status(400).json({ error: "Invalid book id." });
+    }
+
+    // 1. Take one copy, but only if at least one is left
+    const taken = await booksCollection.updateOne(
+      { _id: new ObjectId(bookId), availableCopies: { $gt: 0 } },
+      { $inc: { availableCopies: -1 } },
+    );
+
+    if (taken.modifiedCount === 0) {
+      return res
+        .status(409)
+        .json({ error: "This book is not available right now." });
+    }
+
+    // 2. Save the borrow record
+    const borrowDate = new Date();
+    const returnDate = new Date(borrowDate);
+    returnDate.setDate(returnDate.getDate() + 14);
+
+    try {
+      const result = await borrowsCollection.insertOne({
+        bookId,
+        bookTitle,
+        bookImage,
+        userEmail,
+        borrowDate,
+        returnDate,
+      });
+      res.status(201).json({ success: true, id: result.insertedId });
+    } catch (err) {
+      // saving failed, so give the copy back
+      await booksCollection.updateOne(
+        { _id: new ObjectId(bookId) },
+        { $inc: { availableCopies: 1 } },
+      );
+      throw err;
+    }
+  } catch (err) {
+    res.status(500).json({ error: "Could not save the borrow." });
+  }
+});
+
+app.get("/borrows", async (req, res) => {
+  try {
+    const borrows = await borrowsCollection.find({}).toArray();
+    res.json(borrows);
+  } catch (err) {
+    console.error("Error occurred while fetching borrows:", err);
+    res.status(500).json({ error: "Could not fetch borrows." });
+  }
+});
+app.delete("/borrows/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({ error: "Invalid borrow id." });
+    }
+
+    const { userEmail } = req.body;
+    const result = await borrowsCollection.deleteOne({
+      _id: new ObjectId(id),
+      userEmail,
+    });
+
+    if (result.deletedCount === 0) {
+      return res
+        .status(404)
+        .json({ error: "Borrow not found, or it isn't yours." });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: "Could not return the book." });
+  }
+});
+app.get("/latest-books", async (req, res) => {
+  try {
+    const books = await booksCollection
+      .find({})
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(6)
+      .toArray();
+    res.json(books);
+  } catch (err) {
+    res.status(500).json({ error: "Could not load the latest books." });
+  }
 });
 
 app.listen(port, () => {
