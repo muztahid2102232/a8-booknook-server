@@ -154,19 +154,29 @@ app.post("/borrows", async (req, res) => {
       return res.status(400).json({ error: "Invalid book id." });
     }
 
-    // 1. Take one copy, but only if at least one is left
+    // 1. Has this user already borrowed this book?
+    const existing = await borrowsCollection.findOne({ bookId, userEmail });
+    if (existing) {
+      return res.status(409).json({
+        code: "ALREADY_BORROWED",
+        error: "You have already borrowed this book.",
+      });
+    }
+
+    // 2. Take one copy, only if one is left
     const taken = await booksCollection.updateOne(
       { _id: new ObjectId(bookId), availableCopies: { $gt: 0 } },
       { $inc: { availableCopies: -1 } },
     );
 
     if (taken.modifiedCount === 0) {
-      return res
-        .status(409)
-        .json({ error: "This book is not available right now." });
+      return res.status(409).json({
+        code: "NO_COPIES",
+        error: "This book is not available right now.",
+      });
     }
 
-    // 2. Save the borrow record
+    // 3. Save the borrow record
     const borrowDate = new Date();
     const returnDate = new Date(borrowDate);
     returnDate.setDate(returnDate.getDate() + 14);
@@ -180,13 +190,20 @@ app.post("/borrows", async (req, res) => {
         borrowDate,
         returnDate,
       });
-      res.status(201).json({ success: true, id: result.insertedId });
+      return res.status(201).json({ success: true, id: result.insertedId });
     } catch (err) {
       // saving failed, so give the copy back
       await booksCollection.updateOne(
         { _id: new ObjectId(bookId) },
         { $inc: { availableCopies: 1 } },
       );
+
+      if (err.code === 11000) {
+        return res.status(409).json({
+          code: "ALREADY_BORROWED",
+          error: "You have already borrowed this book.",
+        });
+      }
       throw err;
     }
   } catch (err) {
@@ -211,16 +228,23 @@ app.delete("/borrows/:id", async (req, res) => {
     }
 
     const { userEmail } = req.body;
-    const result = await borrowsCollection.deleteOne({
+    const borrow = await borrowsCollection.findOne({
       _id: new ObjectId(id),
       userEmail,
     });
 
-    if (result.deletedCount === 0) {
+    if (!borrow) {
       return res
         .status(404)
         .json({ error: "Borrow not found, or it isn't yours." });
     }
+
+    await borrowsCollection.deleteOne({ _id: borrow._id });
+    await booksCollection.updateOne(
+      { _id: new ObjectId(borrow.bookId) },
+      { $inc: { availableCopies: 1 } },
+    );
+
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: "Could not return the book." });
