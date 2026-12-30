@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import "dotenv/config";
 import { MongoClient, ObjectId } from "mongodb";
-
+import { jwtVerify, createRemoteJWKSet } from "jose";
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -30,7 +30,29 @@ const booksCollection = db.collection("books");
 const borrowsCollection = db.collection("borrows");
 
 
-app.post("/books", async (req, res) => {
+const verifyToken = async (req, res, next) => {
+  const authHeader = req?.headers?.authorization;
+  console.log("Incoming headers:", req.headers);
+  console.log("Authorization:", req.headers.authorization);
+
+  if (!authHeader) {
+    return res.status(401).json({ error: "No authorization header provided." });
+  }
+
+  const token = authHeader.split(" ")[1];
+  console.log(token); // Log the token for debugging
+  if (!token) {
+    return res.status(401).json({ error: "Invalid authorization header." });
+  }
+
+  const JWKS = createRemoteJWKSet(new URL(`${process.env.CLIENT_URL}/api/auth/jwks`));
+  const { payload } = await jwtVerify(token, JWKS);
+  console.log(payload); // Log the payload for debugging  ;
+
+  next();
+};
+
+app.post("/books", verifyToken, async (req, res) => {
   try {
     const {
       title,
@@ -70,12 +92,12 @@ app.post("/books", async (req, res) => {
   }
 });
 
-app.get("/books", async (req, res) => {
+app.get("/books",  async (req, res) => {
   const result = await booksCollection.find({}).toArray();
   res.send(result);
 });
 
-app.get("/book/:id", async (req, res) => {
+app.get("/book/:id",verifyToken, async (req, res) => {
   const { id } = req.params;
   if (!ObjectId.isValid(id)) {
     return res.status(400).json({ error: "Invalid book id." });
@@ -88,7 +110,7 @@ app.get("/book/:id", async (req, res) => {
   res.json(book);
 });
 
-app.get("/books/:email", async (req, res) => {
+app.get("/books/:email", verifyToken, async (req, res) => {
   const email = req.params.email; 
   const result = await booksCollection.find({ userEmail: email }).toArray();
   console.log(result);
@@ -101,7 +123,7 @@ app.get("/",(req,res)=>{
 
 
 // Update
-app.patch("/books/:id", async (req, res) => {
+app.patch("/books/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
   if (!ObjectId.isValid(id)) {
     return res.status(400).json({ error: "Invalid book id." });
@@ -125,7 +147,7 @@ app.patch("/books/:id", async (req, res) => {
 });
 
 // Delete
-app.delete("/books/:id", async (req, res) => {
+app.delete("/books/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
   if (!ObjectId.isValid(id)) {
     return res.status(400).json({ error: "Invalid book id." });
@@ -143,7 +165,7 @@ app.delete("/books/:id", async (req, res) => {
   res.json({ success: true });
 });
 
-app.post("/borrows", async (req, res) => {
+app.post("/borrows", verifyToken, async (req, res) => {
   try {
     const { bookId, bookTitle, bookImage, userEmail } = req.body;
 
@@ -211,7 +233,7 @@ app.post("/borrows", async (req, res) => {
   }
 });
 
-app.get("/borrows", async (req, res) => {
+app.get("/borrows", verifyToken, async (req, res) => {
   try {
     const borrows = await borrowsCollection.find({}).toArray();
     res.json(borrows);
@@ -220,7 +242,7 @@ app.get("/borrows", async (req, res) => {
     res.status(500).json({ error: "Could not fetch borrows." });
   }
 });
-app.delete("/borrows/:id", async (req, res) => {
+app.delete("/borrows/:id", verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
     if (!ObjectId.isValid(id)) {
