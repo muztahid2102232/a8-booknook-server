@@ -14,30 +14,31 @@ app.use(cors());
 const client = new MongoClient(
   `mongodb://${process.env.MONGODB_USER}:${process.env.MONGODB_PASS}@ac-vs9p2u4-shard-00-00.eslwacu.mongodb.net:27017,ac-vs9p2u4-shard-00-01.eslwacu.mongodb.net:27017,ac-vs9p2u4-shard-00-02.eslwacu.mongodb.net:27017/?ssl=true&replicaSet=atlas-12nm8i-shard-0&authSource=admin`,
 );
-export async function connectToMongoDB() {
-  try {
-    await client.connect();
-    console.log("You successfully connected to MongoDB!");
-    return client;
-  } catch (err) {
-    console.dir(err);
-  }
-}
+// export async function connectToMongoDB() {
+//   try {
+//     await client.connect();
+//     console.log("You successfully connected to MongoDB!");
+//     return client;
+//   } catch (err) {
+//     console.dir(err);
+//   }
+// }
 
-const connectedClient = await connectToMongoDB();
-const db = connectedClient.db("booknook");
+// const connectedClient = await connectToMongoDB();
+
+const db = client.db("booknook");
 const booksCollection = db.collection("books");
 const borrowsCollection = db.collection("borrows");
 
 // Prevent the same user from borrowing the same book twice at the same time.
-try {
-  await borrowsCollection.createIndex(
-    { bookId: 1, userEmail: 1 },
-    { unique: true },
-  );
-} catch (err) {
-  console.error("Could not ensure borrows unique index:", err?.message || err);
-}
+// try {
+//   await borrowsCollection.createIndex(
+//     { bookId: 1, userEmail: 1 },
+//     { unique: true },
+//   );
+// } catch (err) {
+//   console.error("Could not ensure borrows unique index:", err?.message || err);
+// }
 
 
 const verifyToken = async (req, res, next) => {
