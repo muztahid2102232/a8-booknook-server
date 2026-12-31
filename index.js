@@ -29,27 +29,42 @@ const db = connectedClient.db("booknook");
 const booksCollection = db.collection("books");
 const borrowsCollection = db.collection("borrows");
 
+// Prevent the same user from borrowing the same book twice at the same time.
+try {
+  await borrowsCollection.createIndex(
+    { bookId: 1, userEmail: 1 },
+    { unique: true },
+  );
+} catch (err) {
+  console.error("Could not ensure borrows unique index:", err?.message || err);
+}
+
 
 const verifyToken = async (req, res, next) => {
-  const authHeader = req?.headers?.authorization;
-  console.log("Incoming headers:", req.headers);
-  console.log("Authorization:", req.headers.authorization);
+  try {
+    const authHeader = req?.headers?.authorization;
+    console.log("Incoming headers:", req.headers);
+    console.log("Authorization:", req.headers.authorization);
 
-  if (!authHeader) {
-    return res.status(401).json({ error: "No authorization header provided." });
+    if (!authHeader) {
+      return res.status(401).json({ error: "No authorization header provided." });
+    }
+
+    const token = authHeader.split(" ")[1];
+    console.log(token); // Log the token for debugging
+    if (!token) {
+      return res.status(401).json({ error: "Invalid authorization header." });
+    }
+
+    const JWKS = createRemoteJWKSet(new URL(`${process.env.CLIENT_URL}/api/auth/jwks`));
+    const { payload } = await jwtVerify(token, JWKS);
+    console.log(payload); // Log the payload for debugging  ;
+
+    req.user = payload;
+    next();
+  } catch (err) {
+    return res.status(401).json({ error: "Invalid or expired token." });
   }
-
-  const token = authHeader.split(" ")[1];
-  console.log(token); // Log the token for debugging
-  if (!token) {
-    return res.status(401).json({ error: "Invalid authorization header." });
-  }
-
-  const JWKS = createRemoteJWKSet(new URL(`${process.env.CLIENT_URL}/api/auth/jwks`));
-  const { payload } = await jwtVerify(token, JWKS);
-  console.log(payload); // Log the payload for debugging  ;
-
-  next();
 };
 
 app.post("/books", verifyToken, async (req, res) => {
@@ -167,7 +182,9 @@ app.delete("/books/:id", verifyToken, async (req, res) => {
 
 app.post("/borrows", verifyToken, async (req, res) => {
   try {
-    const { bookId, bookTitle, bookImage, userEmail } = req.body;
+    console.log("Borrow request body:", req.body); // Log the request body for debugging
+    const { bookId, bookTitle, bookImage } = req.body;
+    const userEmail = req.user?.email || req.body.userEmail;
 
     if (!bookId || !bookTitle || !userEmail) {
       return res.status(400).json({ error: "Missing borrow information." });
@@ -233,9 +250,33 @@ app.post("/borrows", verifyToken, async (req, res) => {
   }
 });
 
-app.get("/borrows", verifyToken, async (req, res) => {
+app.get("/borrows", async (req, res) => {
   try {
-    const borrows = await borrowsCollection.find({}).toArray();
+    // Prefer the authenticated user's email; fall back to ?email= for direct/browser access.
+    let userEmail = req.query?.email;
+
+    const authHeader = req?.headers?.authorization;
+    if (authHeader) {
+      try {
+        const token = authHeader.split(" ")[1];
+        if (token) {
+          const JWKS = createRemoteJWKSet(
+            new URL(`${process.env.CLIENT_URL}/api/auth/jwks`),
+          );
+          const { payload } = await jwtVerify(token, JWKS);
+          userEmail = payload?.email || userEmail;
+        }
+      } catch (err) {
+        // Invalid token: fall back to the email query param if provided.
+      }
+    }
+
+    const query = userEmail ? { userEmail } : {};
+    const borrows = await borrowsCollection
+      .find(query)
+      .sort({ borrowDate: -1 })
+      .toArray();
+
     res.json(borrows);
   } catch (err) {
     console.error("Error occurred while fetching borrows:", err);
